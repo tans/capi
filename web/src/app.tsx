@@ -89,6 +89,28 @@ function PendingPage({ locale }: { locale: Locale }) {
   </section>;
 }
 
+// Send aggregate public-page views directly; do not load third-party JavaScript in an API-key console.
+let lastAnalyticsPath = "";
+function trackPublicPage(pathname: string, title: string) {
+  if (window.location.hostname !== "capi.minapp.xin" || navigator.doNotTrack === "1") return;
+  if (lastAnalyticsPath === pathname) return;
+  lastAnalyticsPath = pathname;
+  let referrer = "";
+  try {
+    const url = new URL(document.referrer);
+    if (url.origin !== window.location.origin && /^https?:$/.test(url.protocol)) referrer = url.origin;
+  } catch {}
+  void fetch("https://umami.minapp.xin/api/send", {
+    method: "POST", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "event", payload: {
+      website: "d35bcc51-0567-54bc-8a9d-08b0bb00e64b",
+      hostname: window.location.hostname, url: pathname, title,
+      referrer, language: navigator.language, screen: `${window.screen.width}x${window.screen.height}`,
+    } }),
+  }).catch(() => {});
+}
+
 function PublicMetadata({ locale }: { locale: Locale }) {
   const location = useLocation();
   useEffect(() => {
@@ -104,9 +126,10 @@ function PublicMetadata({ locale }: { locale: Locale }) {
       terms: { title: dictionary.terms.title, description: dictionary.terms.intro },
     };
     const page = pages[route];
-    if (!page) return;
+    if (!page) { lastAnalyticsPath = ""; return; }
 
     document.title = `${page.title} | CAPI`;
+    if (/^\/(en|zh)(\/(pricing|teams|contact|skills|privacy|terms))?\/?$/.test(location.pathname)) trackPublicPage(location.pathname, page.title);
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     if (description) description.content = page.description;
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
